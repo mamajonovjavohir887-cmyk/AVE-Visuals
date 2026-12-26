@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "avevisuals",
+  "version": "1.0.0",
+  "name": "AVE Visuals",
+  "description": "PvP HUD: Target HUD, keystrokes, CPS, FPS, crosshair.",
+  "environment": "client",
+  "entrypoints": { "client": ["ave.visuals.AveVisuals"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+}
