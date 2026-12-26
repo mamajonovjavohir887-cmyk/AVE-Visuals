@@ -20,6 +20,7 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.client.CloudStatus;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
@@ -54,6 +55,7 @@ public class AveVisuals implements ClientModInitializer {
     private boolean wasGround = true;
     private Integer oldFov;
     private String dragging;
+    private boolean rightHeld;
     private double grabX, grabY;
 
     @Override
@@ -237,8 +239,19 @@ public class AveVisuals implements ClientModInitializer {
         if (mc.screen instanceof ChatScreen) {
             double mx = mc.mouseHandler.xpos() * g.guiWidth() / mc.getWindow().getScreenWidth();
             double my = mc.mouseHandler.ypos() * g.guiHeight() / mc.getWindow().getScreenHeight();
-            boolean down = mc.mouseHandler.isLeftPressed();
-            if (down && dragging == null && mx >= x + dx && mx < x + dx + w && my >= y + dy && my < y + dy + h) {
+            long win = mc.getWindow().handle();
+            boolean down = GLFW.glfwGetMouseButton(win, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean right = GLFW.glfwGetMouseButton(win, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+            float sc = num("s_" + id, 100) / 100f;
+            boolean over = mx >= x + dx && mx < x + dx + w * sc && my >= y + dy && my < y + dy + h * sc;
+            if (!right) rightHeld = false;
+            else if (!rightHeld && over) {
+                rightHeld = true;
+                int next = num("s_" + id, 100) + 25;
+                cfg.setProperty("s_" + id, String.valueOf(next > 175 ? 75 : next));
+                save();
+            }
+            if (down && dragging == null && over) {
                 dragging = id;
                 grabX = mx - dx;
                 grabY = my - dy;
@@ -255,8 +268,11 @@ public class AveVisuals implements ClientModInitializer {
                 }
             }
         }
+        float scale = num("s_" + id, 100) / 100f;
         g.pose().pushMatrix();
-        g.pose().translate(dx, dy);
+        g.pose().translate(x + dx, y + dy);
+        g.pose().scale(scale, scale);
+        g.pose().translate(-x, -y);
     }
 
     private int num(String key, int def) {
@@ -363,6 +379,32 @@ public class AveVisuals implements ClientModInitializer {
         }
     }
 
+    private void logo(GuiGraphics g, int x, int y, int n) {
+        round(g, x, y, n, n, 0xFF141020);
+        for (int i = 0; i < n * 7 / 10; i++) {
+            int yy = y + n * 15 / 100 + i, off = i * n / 2 / n, leg = Math.max(2, n / 7);
+            int mid = x + n / 2, spread = i * (n * 36 / 100) / (n * 7 / 10);
+            g.fill(mid - spread - leg / 2, yy, mid - spread + (leg + 1) / 2, yy + 1, color());
+            g.fill(mid + spread - leg / 2, yy, mid + spread + (leg + 1) / 2, yy + 1, color());
+        }
+        ball(g, x + n / 2, y + n * 70 / 100, Math.max(1, n / 10), 0xFFD6B4FF);
+    }
+
+    private static int shade(int c, float f) {
+        int r = Math.min(255, (int) ((c >> 16 & 255) * f)), gr = Math.min(255, (int) ((c >> 8 & 255) * f)), b = Math.min(255, (int) ((c & 255) * f));
+        return 0xFF000000 | r << 16 | gr << 8 | b;
+    }
+
+    private static void planet(GuiGraphics g, int x, int y, int r, int c, boolean bands) {
+        ball(g, x, y, r + 2, 0x25000000 | (c & 0xFFFFFF));
+        for (int i = 0; i < 8; i++)
+            ball(g, x - r * i / 20, y - r * i / 20, r - r * i / 10, shade(c, 0.35f + i * 0.13f));
+        if (bands) for (int dy = -r / 2; dy <= r / 2; dy += 4) {
+            int dx = (int) Math.sqrt(r * r - dy * dy) - 1;
+            g.fill(x - dx, y + dy, x + dx, y + dy + 1, 0x40603018);
+        }
+    }
+
     private static void ball(GuiGraphics g, int cx, int cy, int r, int c) {
         for (int dy = -r; dy <= r; dy++) {
             int dx = (int) Math.sqrt(r * r - dy * dy);
@@ -390,6 +432,21 @@ public class AveVisuals implements ClientModInitializer {
         }
 
         @Override
+        public void render(GuiGraphics g, int mx, int my, float delta) {
+            super.render(g, mx, my, delta);
+            int x = width / 2 - 77, y = height / 2 - 24;
+            planet(g, x, y, 7, 0xFF2F7BE0, false);
+            g.fill(x - 4, y - 3, x, y + 1, 0xFF3FAE55);
+            g.fill(x + 1, y + 1, x + 4, y + 4, 0xFF3FAE55);
+            ball(g, x, y + 24, 7, 0x60FF8A30);
+            g.fill(x - 10, y + 23, x + 11, y + 25, 0xFFFFB050);
+            ball(g, x, y + 24, 5, 0xFF000000);
+            icon(g, Items.COMPARATOR, x - 6, y + 42);
+            icon(g, Items.NETHER_STAR, x - 6, y + 66);
+            icon(g, Items.OAK_DOOR, x - 6, y + 90);
+        }
+
+        @Override
         public void renderBackground(GuiGraphics g, int mx, int my, float delta) {
             g.fill(0, 0, width, height, 0xFF07060F);
             float px = (mx - width / 2f) / width, py = (my - height / 2f) / height;
@@ -399,15 +456,19 @@ public class AveVisuals implements ClientModInitializer {
                 int sy = Math.floorMod(i * 104729 / 7 - (int) (py * depth), height);
                 g.fill(sx, sy, sx + 1, sy + 1, i % 3 == 2 ? 0xFFFFFFFF : 0xFF8885A8);
             }
+            for (int i = 12; i > 0; i--) {
+                ball(g, width / 4 - (int) (px * 8), height / 3 - (int) (py * 8), i * 11, 0x05603090);
+                ball(g, width * 3 / 4 - (int) (px * 8), height * 2 / 3 - (int) (py * 8), i * 13, 0x05204080);
+            }
             int[][] planets = {{8, 18, 22, 0xFFFFC53D, 14}, {20, 70, 6, 0xFFB0A89A, 30}, {29, 30, 10, 0xFFE8B36A, 22},
                     {14, 88, 12, 0xFF3D8BFF, 40}, {74, 14, 8, 0xFFD9552F, 26}, {85, 66, 24, 0xFFC9986B, 18},
                     {70, 84, 14, 0xFFE3D29A, 34}, {93, 30, 11, 0xFF7FDBE0, 46}, {62, 6, 9, 0xFF4B62E0, 12}};
             for (int[] p : planets) {
                 int x = width * p[0] / 100 - (int) (px * p[4]), y = height * p[1] / 100 - (int) (py * p[4]);
-                ball(g, x, y, p[2], p[3]);
-                ball(g, x - p[2] / 4, y - p[2] / 4, p[2] / 2, 0x30FFFFFF);
+                planet(g, x, y, p[2], p[3], p[3] == 0xFFC9986B || p[3] == 0xFFE3D29A);
                 if (p[3] == 0xFFE3D29A) g.fill(x - p[2] - 9, y - 1, x + p[2] + 10, y + 1, 0xC0F5E9C0);
             }
+            logo(g, width / 2 - 16, height / 2 - 92, 32);
             g.drawCenteredString(font, "AVE VISUALS", width / 2, height / 2 - 52, color());
         }
     }
@@ -470,7 +531,7 @@ public class AveVisuals implements ClientModInitializer {
     private record Card(String name, String state, boolean active, Runnable click) {}
 
     private class Menu extends Screen {
-        private final String[] tabs = {"HUD", "Cosmetics", "Camera", "Hit effektlar", "Ranglar"};
+        private final String[] tabs = {"HUD", "Cosmetics", "Camera", "Hit effektlar", "Ranglar", "FPS"};
         private int tab;
         private boolean crossPage;
 
@@ -508,7 +569,7 @@ public class AveVisuals implements ClientModInitializer {
                     var o = minecraft.options;
                     yield new Card[]{toggle("zoom", "Zoom", "C ni bosib tur"),
                             option("Sinematik", o.smoothCamera, () -> o.smoothCamera = !o.smoothCamera),
-                            option("Bobbing", o.bobView().get(), () -> o.bobView().set(!o.bobView().get())),
+                            option("No Bobbing", !o.bobView().get(), () -> o.bobView().set(!o.bobView().get())),
                             option("FOV effekt", o.fovEffectScale().get() > 0, () -> o.fovEffectScale().set(o.fovEffectScale().get() > 0 ? 0.0 : 1.0)),
                             option("Zarba qiyshayishi", o.damageTiltStrength().get() > 0, () -> o.damageTiltStrength().set(o.damageTiltStrength().get() > 0 ? 0.0 : 1.0))};
                 }
@@ -518,6 +579,15 @@ public class AveVisuals implements ClientModInitializer {
                             playHit();
                         }),
                         toggle("particles", "Hit Particles", "Zarbada uchqun"), toggle("cross", "Crosshair", "O'ng tugma: sozlash")};
+                case 5 -> {
+                    var o = minecraft.options;
+                    yield new Card[]{
+                            option("Soyalar o'chiq", !o.entityShadows().get(), () -> o.entityShadows().set(!o.entityShadows().get())),
+                            option("Bulutlar o'chiq", o.cloudStatus().get() == CloudStatus.OFF, () -> o.cloudStatus().set(o.cloudStatus().get() == CloudStatus.OFF ? CloudStatus.FANCY : CloudStatus.OFF)),
+                            option("VSync o'chiq", !o.enableVsync().get(), () -> o.enableVsync().set(!o.enableVsync().get())),
+                            option("Biome blend 0", o.biomeBlendRadius().get() == 0, () -> o.biomeBlendRadius().set(o.biomeBlendRadius().get() == 0 ? 2 : 0)),
+                            option("Masofa 8", o.renderDistance().get() == 8, () -> o.renderDistance().set(o.renderDistance().get() == 8 ? 12 : 8))};
+                }
                 default -> new Card[]{new Card("Asosiy rang", COLOR_NAMES[colorIndex()], true,
                         () -> cycle("color", colorIndex(), COLORS.length)), toggle("space", "Koinot menyu", "Bosh menyu")};
             };
@@ -529,10 +599,7 @@ public class AveVisuals implements ClientModInitializer {
             round(g, x - 1, y - 1, 402, 242, 0xFF3C2D5F);
             round(g, x, y, 400, 240, 0xFF12101B);
             round(g, x, y, 84, 240, 0xFF18152A);
-            for (int i = 0; i < 14; i++) {
-                g.fill(x + 15 - i / 2, y + 8 + i, x + 18 - i / 2, y + 9 + i, color);
-                g.fill(x + 16 + i / 2, y + 8 + i, x + 19 + i / 2, y + 9 + i, color);
-            }
+            logo(g, x + 6, y + 6, 20);
             g.drawString(font, "AVE", x + 28, y + 8, WHITE);
             g.drawString(font, "VISUALS", x + 28, y + 17, color);
             for (int i = 0; i < tabs.length; i++) {
