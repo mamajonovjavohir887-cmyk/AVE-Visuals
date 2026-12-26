@@ -12,6 +12,14 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
@@ -45,6 +53,8 @@ public class AveVisuals implements ClientModInitializer {
     private int combo;
     private boolean wasGround = true;
     private Integer oldFov;
+    private String dragging;
+    private double grabX, grabY;
 
     @Override
     public void onInitializeClient() {
@@ -77,7 +87,11 @@ public class AveVisuals implements ClientModInitializer {
                 mc.options.fov().set(oldFov);
                 oldFov = null;
             }
-            if (mc.player != null && mc.level != null) effects(mc);
+            if (on("space") && mc.screen instanceof TitleScreen) mc.setScreen(new SpaceMenu());
+            if (mc.player != null && mc.level != null) {
+                effects(mc);
+                cosmetics(mc);
+            }
             while (menu.consumeClick()) {
                 if (mc.screen == null) mc.setScreen(new Menu());
             }
@@ -103,17 +117,21 @@ public class AveVisuals implements ClientModInitializer {
         int kx = on("keysRight") ? g.guiWidth() - 74 : 0;
 
         if (on("info")) {
-        g.fill(5, 5, 106, 19, BG);
+        move(g, "info", 5, 5, 130, 14);
+        round(g, 5, 5, 130, 14, BG);
         g.fill(5, 5, 7, 19, color);
         icon(g, Items.FIREWORK_ROCKET, 10, 6);
-        g.drawString(mc.font, "AVE | " + mc.getFps() + " FPS", 25, 8, WHITE);
+        g.drawString(mc.font, "AVE VISUALS | " + mc.getFps() + " FPS", 25, 8, WHITE);
+        g.pose().popMatrix();
         }
 
         if (on("coords")) {
             String pos = String.format("XYZ %.0f %.0f %.0f", mc.player.getX(), mc.player.getY(), mc.player.getZ());
-            g.fill(5, 114, mc.font.width(pos) + 29, 128, BG);
+            move(g, "coords", 5, 114, mc.font.width(pos) + 24, 14);
+            round(g, 5, 114, mc.font.width(pos) + 24, 14, BG);
             icon(g, Items.COMPASS, 8, 115);
             g.drawString(mc.font, pos, 23, 117, WHITE);
+            g.pose().popMatrix();
         }
 
         if (mc.player.hurtTime > 0 || now - lastHit > 3000) combo = 0;
@@ -135,20 +153,30 @@ public class AveVisuals implements ClientModInitializer {
         }
 
         if (on("potion")) {
-            int py = 134;
-            if (!mc.player.getActiveEffects().isEmpty()) {
-                icon(g, Items.POTION, 6, py);
-                py += 14;
-            }
-            for (MobEffectInstance e : mc.player.getActiveEffects()) {
-                String t = e.getEffect().value().getDisplayName().getString() + " " + (e.isInfiniteDuration() ? "" : e.getDuration() / 20 + "s");
-                g.drawString(mc.font, t, 6, py, color);
-                py += 11;
+            var list = mc.player.getActiveEffects();
+            boolean edit = mc.screen instanceof ChatScreen;
+            if (!list.isEmpty() || edit) {
+                int h = 16 + Math.max(1, list.size()) * 12;
+                move(g, "potion", 5, 134, 130, h);
+                round(g, 5, 134, 130, h, BG);
+                icon(g, Items.POTION, 9, 136);
+                g.drawString(mc.font, "Effektlar", 24, 138, color);
+                int py = 150;
+                for (MobEffectInstance e : list) {
+                    int sec = e.getDuration() / 20;
+                    String time = e.isInfiniteDuration() ? "**:**" : String.format("%d:%02d", sec / 60, sec % 60);
+                    String name = e.getEffect().value().getDisplayName().getString();
+                    if (e.getAmplifier() > 0) name += " " + (e.getAmplifier() + 1);
+                    g.drawString(mc.font, mc.font.plainSubstrByWidth(name, 88), 10, py, WHITE);
+                    g.drawString(mc.font, time, 130 - mc.font.width(time), py, color);
+                    py += 12;
+                }
+                g.pose().popMatrix();
             }
         }
 
         if (on("keys")) {
-        g.pose().pushMatrix();
+        move(g, "keys", 5 + kx, 24, 64, 86);
         g.pose().translate(kx, 0);
 
         key(g, mc, "W", 27, 24, 20, o.keyUp.isDown());
@@ -163,10 +191,11 @@ public class AveVisuals implements ClientModInitializer {
 
         int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2;
         if (on("cross")) {
-        g.fill(cx - 7, cy, cx - 3, cy + 1, color);
-        g.fill(cx + 4, cy, cx + 8, cy + 1, color);
-        g.fill(cx, cy - 7, cx + 1, cy - 3, color);
-        g.fill(cx, cy + 4, cx + 1, cy + 8, color);
+        int len = num("len", 4), gap = num("gap", 3), th = num("th", 1);
+        g.fill(cx - gap - len, cy, cx - gap, cy + th, color);
+        g.fill(cx + gap + 1, cy, cx + gap + 1 + len, cy + th, color);
+        g.fill(cx, cy - gap - len, cx + th, cy - gap, color);
+        g.fill(cx, cy + gap + 1, cx + th, cy + gap + 1 + len, color);
         }
         if (!on("target")) return;
 
@@ -174,17 +203,75 @@ public class AveVisuals implements ClientModInitializer {
             target = e;
             seen = now;
         }
-        if (target == null || now - seen > 2000 || target.isRemoved() || target.isInvisible()) return;
+        LivingEntity t = target;
+        if (mc.screen instanceof ChatScreen) t = mc.player;
+        else if (t == null || now - seen > 2000 || t.isRemoved() || t.isInvisible()) return;
         int x = cx + 20, y = cy + 20;
-        float hp = target.getHealth();
-        float part = Math.max(0, Math.min(1, hp / target.getMaxHealth()));
-        g.fill(x, y, x + 120, y + 36, BG);
-        g.fill(x, y, x + 2, y + 36, color);
-        g.drawString(mc.font, target.getName().getString(), x + 7, y + 5, WHITE);
-        icon(g, Items.DIAMOND_SWORD, x + 104, y + 14);
-        g.drawString(mc.font, String.format("%.1f HP", hp), x + 7, y + 17, WHITE);
-        g.fill(x + 7, y + 29, x + 113, y + 32, 0xFF333333);
-        g.fill(x + 7, y + 29, x + 7 + (int) (106 * part), y + 32, color);
+        float hp = t.getHealth();
+        float part = Math.max(0, Math.min(1, hp / t.getMaxHealth()));
+        move(g, "target", x, y, 140, 58);
+        round(g, x, y, 140, 58, t.hurtTime > 0 ? 0xC0701818 : BG);
+        if (t instanceof AbstractClientPlayer pl) PlayerFaceRenderer.draw(g, pl.getSkin(), x + 5, y + 5, 28);
+        else icon(g, Items.ZOMBIE_HEAD, x + 13, y + 13);
+        g.drawString(mc.font, mc.font.plainSubstrByWidth(t.getName().getString(), 98), x + 38, y + 7, WHITE);
+        g.drawString(mc.font, String.format("%.1f HP", hp), x + 38, y + 19, color);
+        int ax = x + 38;
+        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            var stack = t.getItemBySlot(slot);
+            if (stack.isEmpty()) continue;
+            g.renderItem(stack, ax, y + 31);
+            if (stack.getMaxDamage() > 0) {
+                int left = 100 * (stack.getMaxDamage() - stack.getDamageValue()) / stack.getMaxDamage();
+                g.fill(ax + 1, y + 47, ax + 1 + 14 * left / 100, y + 49, left > 30 ? 0xFF4CD964 : 0xFFFF4D4D);
+            }
+            ax += 20;
+        }
+        round(g, x + 5, y + 51, 130, 4, 0xFF333333);
+        round(g, x + 5, y + 51, (int) (130 * part), 4, color);
+        g.pose().popMatrix();
+    }
+
+    private void move(GuiGraphics g, String id, int x, int y, int w, int h) {
+        Minecraft mc = Minecraft.getInstance();
+        int dx = num("x_" + id, 0), dy = num("y_" + id, 0);
+        if (mc.screen instanceof ChatScreen) {
+            double mx = mc.mouseHandler.xpos() * g.guiWidth() / mc.getWindow().getScreenWidth();
+            double my = mc.mouseHandler.ypos() * g.guiHeight() / mc.getWindow().getScreenHeight();
+            boolean down = mc.mouseHandler.isLeftPressed();
+            if (down && dragging == null && mx >= x + dx && mx < x + dx + w && my >= y + dy && my < y + dy + h) {
+                dragging = id;
+                grabX = mx - dx;
+                grabY = my - dy;
+            }
+            if (id.equals(dragging)) {
+                if (down) {
+                    dx = (int) (mx - grabX);
+                    dy = (int) (my - grabY);
+                    cfg.setProperty("x_" + id, String.valueOf(dx));
+                    cfg.setProperty("y_" + id, String.valueOf(dy));
+                } else {
+                    dragging = null;
+                    save();
+                }
+            }
+        }
+        g.pose().pushMatrix();
+        g.pose().translate(dx, dy);
+    }
+
+    private int num(String key, int def) {
+        try {
+            return Integer.parseInt(cfg.getProperty(key, String.valueOf(def)));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private Card size(String name, String key, int def, int max) {
+        return new Card(name, num(key, def) + " px", true, () -> {
+            cfg.setProperty(key, String.valueOf(num(key, def) % max + 1));
+            save();
+        });
     }
 
     private void key(GuiGraphics g, Minecraft mc, String text, int x, int y, int w, boolean down) {
@@ -198,7 +285,7 @@ public class AveVisuals implements ClientModInitializer {
     }
 
     private boolean on(String k) {
-        return Boolean.parseBoolean(cfg.getProperty(k, k.equals("keysRight") || k.equals("trail") || k.equals("jump") ? "false" : "true"));
+        return Boolean.parseBoolean(cfg.getProperty(k, java.util.Set.of("keysRight", "trail", "jump", "hat", "halo", "wings", "aura", "hearts").contains(k) ? "false" : "true"));
     }
 
     private int color() {
@@ -246,6 +333,85 @@ public class AveVisuals implements ClientModInitializer {
         save();
     }
 
+    private void dust(Minecraft mc, double x, double y, double z) {
+        mc.level.addParticle(new DustParticleOptions(color() & 0xFFFFFF, 0.5f), x, y, z, 0, 0, 0);
+    }
+
+    private void cosmetics(Minecraft mc) {
+        var p = mc.player;
+        if (p.isInvisible() || p.tickCount % 3 != 0) return;
+        double x = p.getX(), y = p.getY(), z = p.getZ(), top = y + p.getBbHeight();
+        if (on("hearts") && p.tickCount % 12 == 0) mc.level.addParticle(ParticleTypes.HEART, x, top + 0.3, z, 0, 0, 0);
+        if (mc.options.getCameraType().isFirstPerson()) return;
+        for (int i = 0; i < 20; i++) {
+            double a = Math.PI * 2 * i / 20, c = Math.cos(a), n = Math.sin(a);
+            if (on("hat")) for (int r = 1; r <= 3; r++) dust(mc, x + c * r * 0.18, top + 0.3 - r * 0.08, z + n * r * 0.18);
+            if (on("halo")) dust(mc, x + c * 0.35, top + 0.45, z + n * 0.35);
+        }
+        if (on("aura")) for (int i = 0; i < 3; i++) {
+            double a = p.tickCount * 0.25 + i * Math.PI * 2 / 3;
+            dust(mc, x + Math.cos(a) * 0.8, y + 0.4 + i * 0.5, z + Math.sin(a) * 0.8);
+        }
+        if (on("wings")) {
+            double yaw = Math.toRadians(p.yBodyRot), bx = Math.sin(yaw) * 0.3, bz = -Math.cos(yaw) * 0.3;
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = 1; i <= 7; i++) {
+                    double wx = x + bx + Math.cos(yaw) * side * i * 0.13, wz = z + bz + Math.sin(yaw) * side * i * 0.13;
+                    dust(mc, wx, y + 1.2 + Math.sin(i * 0.45) * 0.45, wz);
+                    dust(mc, wx, y + 1.1 - i * 0.07, wz);
+                }
+        }
+    }
+
+    private static void ball(GuiGraphics g, int cx, int cy, int r, int c) {
+        for (int dy = -r; dy <= r; dy++) {
+            int dx = (int) Math.sqrt(r * r - dy * dy);
+            g.fill(cx - dx, cy + dy, cx + dx + 1, cy + dy + 1, c);
+        }
+    }
+
+    private class SpaceMenu extends Screen {
+        SpaceMenu() {
+            super(Component.literal("AVE Visuals"));
+        }
+
+        @Override
+        protected void init() {
+            add(0, "Singleplayer", () -> minecraft.setScreen(new SelectWorldScreen(this)));
+            add(1, "Multiplayer", () -> minecraft.setScreen(new JoinMultiplayerScreen(this)));
+            add(2, "Sozlamalar", () -> minecraft.setScreen(new OptionsScreen(this, minecraft.options)));
+            add(3, "AVE menyu", () -> minecraft.setScreen(new Menu()));
+            add(4, "Chiqish", () -> minecraft.stop());
+        }
+
+        private void add(int row, String text, Runnable action) {
+            addRenderableWidget(Button.builder(Component.literal(text), b -> action.run())
+                    .bounds(width / 2 - 90, height / 2 - 34 + row * 24, 180, 20).build());
+        }
+
+        @Override
+        public void renderBackground(GuiGraphics g, int mx, int my, float delta) {
+            g.fill(0, 0, width, height, 0xFF07060F);
+            float px = (mx - width / 2f) / width, py = (my - height / 2f) / height;
+            for (int i = 0; i < 180; i++) {
+                int depth = 4 + i % 3 * 6;
+                int sx = Math.floorMod(i * 7919 - (int) (px * depth), width);
+                int sy = Math.floorMod(i * 104729 / 7 - (int) (py * depth), height);
+                g.fill(sx, sy, sx + 1, sy + 1, i % 3 == 2 ? 0xFFFFFFFF : 0xFF8885A8);
+            }
+            int[][] planets = {{8, 18, 22, 0xFFFFC53D, 14}, {20, 70, 6, 0xFFB0A89A, 30}, {29, 30, 10, 0xFFE8B36A, 22},
+                    {14, 88, 12, 0xFF3D8BFF, 40}, {74, 14, 8, 0xFFD9552F, 26}, {85, 66, 24, 0xFFC9986B, 18},
+                    {70, 84, 14, 0xFFE3D29A, 34}, {93, 30, 11, 0xFF7FDBE0, 46}, {62, 6, 9, 0xFF4B62E0, 12}};
+            for (int[] p : planets) {
+                int x = width * p[0] / 100 - (int) (px * p[4]), y = height * p[1] / 100 - (int) (py * p[4]);
+                ball(g, x, y, p[2], p[3]);
+                ball(g, x - p[2] / 4, y - p[2] / 4, p[2] / 2, 0x30FFFFFF);
+                if (p[3] == 0xFFE3D29A) g.fill(x - p[2] - 9, y - 1, x + p[2] + 10, y + 1, 0xC0F5E9C0);
+            }
+            g.drawCenteredString(font, "AVE VISUALS", width / 2, height / 2 - 52, color());
+        }
+    }
+
     private void effects(Minecraft mc) {
         var p = mc.player;
         boolean moving = Math.abs(p.getX() - p.xOld) + Math.abs(p.getZ() - p.zOld) > 0.05;
@@ -291,9 +457,14 @@ public class AveVisuals implements ClientModInitializer {
     }
 
     private static void round(GuiGraphics g, int x, int y, int w, int h, int c) {
-        g.fill(x + 2, y, x + w - 2, y + h, c);
-        g.fill(x, y + 2, x + 2, y + h - 2, c);
-        g.fill(x + w - 2, y + 2, x + w, y + h - 2, c);
+        int r = Math.min(6, Math.min(w, h) / 2);
+        for (int i = 0; i < r; i++) {
+            double d = r - i - 0.5;
+            int in = r - (int) Math.round(Math.sqrt(r * r - d * d));
+            g.fill(x + in, y + i, x + w - in, y + i + 1, c);
+            g.fill(x + in, y + h - 1 - i, x + w - in, y + h - i, c);
+        }
+        g.fill(x, y + r, x + w, y + h - r, c);
     }
 
     private record Card(String name, String state, boolean active, Runnable click) {}
@@ -301,6 +472,7 @@ public class AveVisuals implements ClientModInitializer {
     private class Menu extends Screen {
         private final String[] tabs = {"HUD", "Cosmetics", "Camera", "Hit effektlar", "Ranglar"};
         private int tab;
+        private boolean crossPage;
 
         Menu() {
             super(Component.literal("AVE Visuals"));
@@ -313,22 +485,41 @@ public class AveVisuals implements ClientModInitializer {
             });
         }
 
+        private Card option(String name, boolean active, Runnable click) {
+            return new Card(name, active ? "ON" : "OFF", active, () -> {
+                click.run();
+                minecraft.options.save();
+            });
+        }
+
         private Card[] cards() {
+            if (crossPage) return new Card[]{size("Uzunlik", "len", 4, 10), size("Oraliq", "gap", 3, 8),
+                    size("Qalinlik", "th", 1, 3), new Card("Orqaga", "Qaytish", true, () -> crossPage = false)};
             return switch (tab) {
                 case 0 -> new Card[]{toggle("info", "FPS", "Kadrlar soni"), toggle("keys", "Keystrokes", "Tugmalar va CPS"),
                         toggle("keysRight", "O'ng tomonda", "Keystrokes joyi"), toggle("target", "Target HUD", "Raqib HP'si"),
                         toggle("coords", "Koordinata", "XYZ joylashuv"), toggle("armor", "Armor HUD", "Zirh holati"),
                         toggle("potion", "Potion HUD", "Effekt vaqti"), toggle("combo", "Combo", "Ketma-ket zarba")};
-                case 1 -> new Card[]{toggle("trail", "Trail", "Ortingda iz"), toggle("jump", "Jump Circle", "Sakraganda halqa")};
-                case 2 -> new Card[]{toggle("zoom", "Zoom", "C ni bosib tur")};
+                case 1 -> new Card[]{toggle("trail", "Trail", "Ortingda iz"), toggle("jump", "Jump Circle", "Sakraganda halqa"),
+                        toggle("hat", "China Hat", "F5 da ko'rinadi"), toggle("halo", "Halo", "Bosh ustida halqa"),
+                        toggle("wings", "Wings", "Qanotlar (F5)"), toggle("aura", "Aura", "Aylanma nur"),
+                        toggle("hearts", "Hearts", "Yurakchalar")};
+                case 2 -> {
+                    var o = minecraft.options;
+                    yield new Card[]{toggle("zoom", "Zoom", "C ni bosib tur"),
+                            option("Sinematik", o.smoothCamera, () -> o.smoothCamera = !o.smoothCamera),
+                            option("Bobbing", o.bobView().get(), () -> o.bobView().set(!o.bobView().get())),
+                            option("FOV effekt", o.fovEffectScale().get() > 0, () -> o.fovEffectScale().set(o.fovEffectScale().get() > 0 ? 0.0 : 1.0)),
+                            option("Zarba qiyshayishi", o.damageTiltStrength().get() > 0, () -> o.damageTiltStrength().set(o.damageTiltStrength().get() > 0 ? 0.0 : 1.0))};
+                }
                 case 3 -> new Card[]{toggle("hitsound", "Hit Sound", "Zarba ovozi"),
                         new Card("Ovoz turi", SOUNDS[sound()], true, () -> {
                             cycle("sound", sound(), SOUNDS.length);
                             playHit();
                         }),
-                        toggle("particles", "Hit Particles", "Zarbada uchqun"), toggle("cross", "Crosshair", "Rangli chiziqlar")};
+                        toggle("particles", "Hit Particles", "Zarbada uchqun"), toggle("cross", "Crosshair", "O'ng tugma: sozlash")};
                 default -> new Card[]{new Card("Asosiy rang", COLOR_NAMES[colorIndex()], true,
-                        () -> cycle("color", colorIndex(), COLORS.length))};
+                        () -> cycle("color", colorIndex(), COLORS.length)), toggle("space", "Koinot menyu", "Bosh menyu")};
             };
         }
 
@@ -375,6 +566,7 @@ public class AveVisuals implements ClientModInitializer {
                 int ty = y + 36 + i * 26;
                 if (mx >= x + 4 && mx < x + 80 && my >= ty && my < ty + 20) {
                     tab = i;
+                    crossPage = false;
                     return true;
                 }
             }
@@ -382,7 +574,8 @@ public class AveVisuals implements ClientModInitializer {
             for (int i = 0; i < list.length; i++) {
                 int cx = x + 92 + i % 2 * 154, cy = y + 30 + i / 2 * 52;
                 if (mx >= cx && mx < cx + 150 && my >= cy && my < cy + 48) {
-                    list[i].click().run();
+                    if (event.button() == 1 && list[i].name().equals("Crosshair")) crossPage = true;
+                    else list[i].click().run();
                     return true;
                 }
             }
