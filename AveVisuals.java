@@ -15,11 +15,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.client.CloudStatus;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -68,7 +71,12 @@ public class AveVisuals implements ClientModInitializer {
             if (level.isClientSide() && entity instanceof LivingEntity) {
                 if (on("hitsound")) playHit();
                 combo++;
+                victim = (LivingEntity) entity;
+                hitAt = System.currentTimeMillis();
                 lastHit = System.currentTimeMillis();
+                for (int k = 0; k < PARTS.length; k++)
+                    if (on("fxhit" + k)) for (int i = 0; i < 6; i++)
+                        level.addParticle(PARTS[k], entity.getX() + Math.random() - 0.5, entity.getY() + Math.random() * 1.8, entity.getZ() + Math.random() - 0.5, 0, 0.05, 0);
                 if (on("particles")) for (int i = 0; i < 12; i++)
                     level.addParticle(ParticleTypes.CRIT, entity.getX(), entity.getY() + entity.getBbHeight() * 0.7, entity.getZ(),
                             Math.random() - 0.5, Math.random() * 0.5, Math.random() - 0.5);
@@ -91,6 +99,7 @@ public class AveVisuals implements ClientModInitializer {
             }
             if (on("space") && mc.screen instanceof TitleScreen) mc.setScreen(new SpaceMenu());
             if (mc.player != null && mc.level != null) {
+                kills(mc);
                 effects(mc);
                 cosmetics(mc);
             }
@@ -141,6 +150,8 @@ public class AveVisuals implements ClientModInitializer {
             icon(g, Items.BLAZE_POWDER, g.guiWidth() / 2 + 12, g.guiHeight() / 2 - 16);
             g.drawString(mc.font, combo + " COMBO", g.guiWidth() / 2 + 27, g.guiHeight() / 2 - 14, color);
         }
+
+        info(g, mc, color);
 
         if (on("armor")) {
             int ax = g.guiWidth() / 2 + 96;
@@ -301,7 +312,7 @@ public class AveVisuals implements ClientModInitializer {
     }
 
     private boolean on(String k) {
-        return Boolean.parseBoolean(cfg.getProperty(k, java.util.Set.of("keysRight", "trail", "jump", "hat", "halo", "wings", "aura", "hearts").contains(k) ? "false" : "true"));
+        return Boolean.parseBoolean(cfg.getProperty(k, java.util.Set.of("keysRight", "trail", "jump", "hat", "halo", "wings", "aura", "hearts").contains(k) || k.startsWith("fx") ? "false" : "true"));
     }
 
     private int color() {
@@ -347,6 +358,127 @@ public class AveVisuals implements ClientModInitializer {
     private void cycle(String key, int now, int size) {
         cfg.setProperty(key, String.valueOf((now + 1) % size));
         save();
+    }
+
+    private static final ParticleOptions[] PARTS = {ParticleTypes.FLAME,ParticleTypes.SOUL_FIRE_FLAME,ParticleTypes.HEART,ParticleTypes.NOTE,ParticleTypes.HAPPY_VILLAGER,ParticleTypes.ANGRY_VILLAGER,ParticleTypes.ENCHANT,ParticleTypes.PORTAL,ParticleTypes.END_ROD,ParticleTypes.CRIT,ParticleTypes.ENCHANTED_HIT,ParticleTypes.CLOUD,ParticleTypes.SMOKE,ParticleTypes.LAVA,ParticleTypes.SNOWFLAKE,ParticleTypes.CHERRY_LEAVES,ParticleTypes.WITCH,ParticleTypes.TOTEM_OF_UNDYING,ParticleTypes.ELECTRIC_SPARK,ParticleTypes.WAX_ON,ParticleTypes.GLOW,ParticleTypes.SCULK_SOUL,ParticleTypes.FIREWORK,ParticleTypes.BUBBLE_POP};
+    private static final String[] PART_NAMES = {"Olov","Ruh olovi","Yurak","Nota","Yashil uchqun","Jahl","Sehr","Portal","Nur","Zarba","Sehrli zarba","Bulut","Tutun","Lava","Qor","Sakura","Jodugar","Totem","Elektr","Oltin","Yorug'","Skulk","Feyerverk","Pufak"};
+    private static final String[] INFO_NAMES = {"X","Y","Z","Chunk","Nether XZ","Yorug'lik","Kun","O'yin vaqti","Ob-havo","Jon","Ochlik","To'yinish","Daraja","Bron bali","Havo","Qo'lda","Qo'l soni","Asbob joni","Chap qo'l","Yaw","Pitch","Balandlik tezligi","Yiqilish","Sana","Sessiya","Onlayn","Pearl","XP shisha","O'rgimchak to'ri","Obsidian","Kristall","Go'sht"};
+    private final long started = System.currentTimeMillis();
+
+    private String infoLine(Minecraft mc, int i) {
+        var p = mc.player;
+        return switch (i) {
+            case 0 -> "X: " + p.getBlockX();
+            case 1 -> "Y: " + p.getBlockY();
+            case 2 -> "Z: " + p.getBlockZ();
+            case 3 -> "Chunk: " + (p.getBlockX() >> 4) + " " + (p.getBlockZ() >> 4);
+            case 4 -> "Nether: " + p.getBlockX() / 8 + " " + p.getBlockZ() / 8;
+            case 5 -> "Yorug'lik: " + mc.level.getMaxLocalRawBrightness(p.blockPosition());
+            case 6 -> "Kun: " + mc.level.getDayTime() / 24000;
+            case 7 -> String.format("O'yinda: %02d:%02d", mc.level.getDayTime() % 24000 / 1000, mc.level.getDayTime() % 1000 * 60 / 1000);
+            case 8 -> mc.level.isRaining() ? "Yomg'ir" : "Ochiq havo";
+            case 9 -> String.format("Jon: %.1f", p.getHealth());
+            case 10 -> "Ochlik: " + p.getFoodData().getFoodLevel();
+            case 11 -> String.format("To'yinish: %.1f", p.getFoodData().getSaturationLevel());
+            case 12 -> "XP daraja: " + p.experienceLevel;
+            case 13 -> "Bron: " + p.getArmorValue();
+            case 14 -> "Havo: " + p.getAirSupply() / 20;
+            case 15 -> "Qo'lda: " + p.getMainHandItem().getHoverName().getString();
+            case 16 -> "Soni: " + p.getMainHandItem().getCount();
+            case 17 -> "Asbob: " + (p.getMainHandItem().getMaxDamage() - p.getMainHandItem().getDamageValue());
+            case 18 -> "Chap: " + p.getOffhandItem().getHoverName().getString();
+            case 19 -> String.format("Yaw: %.0f", p.getYRot() % 360);
+            case 20 -> String.format("Pitch: %.0f", p.getXRot());
+            case 21 -> String.format("Vertikal: %.1f", (p.getY() - p.yOld) * 20);
+            case 22 -> String.format("Yiqilish: %.0f", (double) p.fallDistance);
+            case 23 -> "Sana: " + java.time.LocalDate.now();
+            case 24 -> "Sessiya: " + (System.currentTimeMillis() - started) / 60000 + " daqiqa";
+            case 25 -> "Onlayn: " + (mc.getConnection() == null ? 1 : mc.getConnection().getOnlinePlayers().size());
+            case 26 -> "Pearl: " + count(Items.ENDER_PEARL);
+            case 27 -> "XP shisha: " + count(Items.EXPERIENCE_BOTTLE);
+            case 28 -> "To'r: " + count(Items.COBWEB);
+            case 29 -> "Obsidian: " + count(Items.OBSIDIAN);
+            case 30 -> "Kristall: " + count(Items.END_CRYSTAL);
+            case 31 -> "Go'sht: " + count(Items.COOKED_BEEF);
+            default -> "";
+        };
+    }
+
+    private void info(GuiGraphics g, Minecraft mc, int color) {
+        var p = mc.player;
+        var lines = new java.util.ArrayList<String>();
+        if (on("ping") && mc.getConnection() != null) {
+            var pi = mc.getConnection().getPlayerInfo(p.getUUID());
+            if (pi != null) lines.add("Ping: " + pi.getLatency() + " ms");
+        }
+        if (on("bps")) lines.add(String.format("Tezlik: %.1f blok/s", Math.hypot(p.getX() - p.xOld, p.getZ() - p.zOld) * 20));
+        if (on("clock")) lines.add("Soat: " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+        if (on("dir")) lines.add("Yo'nalish: " + p.getDirection().getName().toUpperCase());
+        if (on("ram")) {
+            var r = Runtime.getRuntime();
+            lines.add("RAM: " + (r.totalMemory() - r.freeMemory()) / 1048576 + " / " + r.maxMemory() / 1048576 + " MB");
+        }
+        if (on("totem")) lines.add("Totem: " + count(Items.TOTEM_OF_UNDYING));
+        if (on("arrows")) lines.add("O'q: " + count(Items.ARROW));
+        if (on("gapple")) lines.add("Oltin olma: " + count(Items.GOLDEN_APPLE));
+        for (int i = 0; i < INFO_NAMES.length; i++)
+            if (on("fxinfo" + i)) lines.add(infoLine(mc, i));
+        if (lines.isEmpty()) return;
+        int x = g.guiWidth() - 125, y = 5, h = 6 + lines.size() * 11;
+        move(g, "panel", x, y, 120, h);
+        round(g, x, y, 120, h, BG);
+        for (int i = 0; i < lines.size(); i++) g.drawString(mc.font, lines.get(i), x + 6, y + 4 + i * 11, i == 0 ? color : WHITE);
+        g.pose().popMatrix();
+    }
+
+    private int count(Item item) {
+        var inv = Minecraft.getInstance().player.getInventory();
+        int n = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++)
+            if (inv.getItem(i).is(item)) n += inv.getItem(i).getCount();
+        return n;
+    }
+
+    private LivingEntity victim;
+    private RemotePlayer corpse;
+    private long hitAt, corpseAt;
+    private boolean dead;
+
+    private void kills(Minecraft mc) {
+        long now = System.currentTimeMillis();
+        if (corpse != null && (now - corpseAt > 5000 || corpse.level() != mc.level)) {
+            if (corpse.level() == mc.level) mc.level.removeEntity(corpse.getId(), Entity.RemovalReason.DISCARDED);
+            corpse = null;
+        }
+        if (victim == null) return;
+        if (victim.level() != mc.level || (!dead && now - hitAt > 3000)) {
+            victim = null;
+            dead = false;
+            return;
+        }
+        if (!dead && victim.getHealth() <= 0) {
+            dead = true;
+            if (on("kill")) {
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_DEATH, 0.8f));
+                for (int i = 0; i < 30; i++)
+                    mc.level.addParticle(ParticleTypes.SOUL, victim.getX(), victim.getY() + Math.random(), victim.getZ(),
+                            (Math.random() - 0.5) * 0.15, 0.08, (Math.random() - 0.5) * 0.15);
+            }
+        }
+        if (dead && victim.isRemoved()) {
+            if (on("kill") && corpse == null && victim instanceof AbstractClientPlayer pl) {
+                corpse = new RemotePlayer(mc.level, pl.getGameProfile());
+                corpse.setId(-777777);
+                corpse.setPos(pl.getX(), pl.getY(), pl.getZ());
+                corpse.setYRot(pl.getYRot());
+                corpse.yBodyRot = corpse.yBodyRotO = pl.yBodyRot;
+                corpse.setHealth(0);
+                mc.level.addEntity(corpse);
+                corpseAt = now;
+            }
+            victim = null;
+            dead = false;
+        }
     }
 
     private void dust(Minecraft mc, double x, double y, double z) {
@@ -485,6 +617,19 @@ public class AveVisuals implements ClientModInitializer {
                         Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04);
             }
         }
+        boolean jumped = wasGround && !p.onGround() && p.getDeltaMovement().y > 0;
+        for (int i = 0; i < PARTS.length; i++) {
+            if (on("fxtrail" + i) && moving && p.tickCount % 2 == 0)
+                mc.level.addParticle(PARTS[i], p.getX(), p.getY() + 0.2, p.getZ(), 0, 0, 0);
+            if (on("fxaura" + i) && p.tickCount % 4 == 0 && !mc.options.getCameraType().isFirstPerson()) {
+                double a = p.tickCount * 0.2 + i;
+                mc.level.addParticle(PARTS[i], p.getX() + Math.cos(a), p.getY() + 1, p.getZ() + Math.sin(a), 0, 0, 0);
+            }
+            if (on("fxjump" + i) && jumped) for (int j = 0; j < 16; j++) {
+                double a = Math.PI * 2 * j / 16;
+                mc.level.addParticle(PARTS[i], p.getX() + Math.cos(a), p.yOld + 0.1, p.getZ() + Math.sin(a), 0, 0, 0);
+            }
+        }
         wasGround = p.onGround();
     }
 
@@ -513,6 +658,15 @@ public class AveVisuals implements ClientModInitializer {
             case "Ovoz turi" -> Items.NOTE_BLOCK;
             case "Hit Particles" -> Items.NETHER_STAR;
             case "Crosshair" -> Items.CROSSBOW;
+            case "Kill Effect" -> Items.SKELETON_SKULL;
+            case "Ping" -> Items.REPEATER;
+            case "Tezlik" -> Items.FEATHER;
+            case "Soat" -> Items.CLOCK;
+            case "Yo'nalish" -> Items.COMPASS;
+            case "RAM" -> Items.REDSTONE;
+            case "Totem" -> Items.TOTEM_OF_UNDYING;
+            case "O'q soni" -> Items.ARROW;
+            case "Oltin olma" -> Items.GOLDEN_APPLE;
             default -> Items.PINK_DYE;
         };
     }
@@ -531,8 +685,8 @@ public class AveVisuals implements ClientModInitializer {
     private record Card(String name, String state, boolean active, Runnable click) {}
 
     private class Menu extends Screen {
-        private final String[] tabs = {"HUD", "Cosmetics", "Camera", "Hit effektlar", "Ranglar", "FPS"};
-        private int tab;
+        private final String[] tabs = {"HUD", "Cosmetics", "Camera", "Hit effektlar", "Ranglar", "FPS", "Info", "Trail+", "Aura+", "Jump+", "Hit+", "Info+"};
+        private int tab, page;
         private boolean crossPage;
 
         Menu() {
@@ -553,7 +707,23 @@ public class AveVisuals implements ClientModInitializer {
             });
         }
 
+        private Card[] pack(String key, String[] names, String note) {
+            Card[] out = new Card[names.length];
+            for (int i = 0; i < names.length; i++) out[i] = toggle(key + i, names[i], note);
+            return out;
+        }
+
         private Card[] cards() {
+            Card[] list = all();
+            page = Math.floorMod(page, pages());
+            return java.util.Arrays.copyOfRange(list, page * 8, Math.min(list.length, page * 8 + 8));
+        }
+
+        private int pages() {
+            return (all().length + 7) / 8;
+        }
+
+        private Card[] all() {
             if (crossPage) return new Card[]{size("Uzunlik", "len", 4, 10), size("Oraliq", "gap", 3, 8),
                     size("Qalinlik", "th", 1, 3), new Card("Orqaga", "Qaytish", true, () -> crossPage = false)};
             return switch (tab) {
@@ -578,7 +748,7 @@ public class AveVisuals implements ClientModInitializer {
                             cycle("sound", sound(), SOUNDS.length);
                             playHit();
                         }),
-                        toggle("particles", "Hit Particles", "Zarbada uchqun"), toggle("cross", "Crosshair", "O'ng tugma: sozlash")};
+                        toggle("particles", "Hit Particles", "Zarbada uchqun"), toggle("kill", "Kill Effect", "Raqib yiqiladi"), toggle("cross", "Crosshair", "O'ng tugma: sozlash")};
                 case 5 -> {
                     var o = minecraft.options;
                     yield new Card[]{
@@ -586,8 +756,22 @@ public class AveVisuals implements ClientModInitializer {
                             option("Bulutlar o'chiq", o.cloudStatus().get() == CloudStatus.OFF, () -> o.cloudStatus().set(o.cloudStatus().get() == CloudStatus.OFF ? CloudStatus.FANCY : CloudStatus.OFF)),
                             option("VSync o'chiq", !o.enableVsync().get(), () -> o.enableVsync().set(!o.enableVsync().get())),
                             option("Biome blend 0", o.biomeBlendRadius().get() == 0, () -> o.biomeBlendRadius().set(o.biomeBlendRadius().get() == 0 ? 2 : 0)),
-                            option("Masofa 8", o.renderDistance().get() == 8, () -> o.renderDistance().set(o.renderDistance().get() == 8 ? 12 : 8))};
+                            option("Masofa 8", o.renderDistance().get() == 8, () -> o.renderDistance().set(o.renderDistance().get() == 8 ? 12 : 8)),
+                            option("Simulyatsiya 5", o.simulationDistance().get() == 5, () -> o.simulationDistance().set(o.simulationDistance().get() == 5 ? 12 : 5)),
+                            option("Uzoq mob o'chiq", o.entityDistanceScaling().get() < 0.8, () -> o.entityDistanceScaling().set(o.entityDistanceScaling().get() < 0.8 ? 1.0 : 0.5)),
+                            option("FPS cheksiz", o.framerateLimit().get() == 260, () -> o.framerateLimit().set(o.framerateLimit().get() == 260 ? 120 : 260))};
                 }
+                case 6 -> {
+                    yield new Card[]{toggle("ping", "Ping", "Server kechikishi"), toggle("bps", "Tezlik", "Blok/soniya"),
+                            toggle("clock", "Soat", "Haqiqiy vaqt"), toggle("dir", "Yo'nalish", "Qayoqqa qarab"),
+                            toggle("ram", "RAM", "Xotira sarfi"), toggle("totem", "Totem", "Nechta qoldi"),
+                            toggle("arrows", "O'q soni", "Inventarda"), toggle("gapple", "Oltin olma", "Inventarda")};
+                }
+                case 7 -> pack("fxtrail", PART_NAMES, "Ortingda iz");
+                case 8 -> pack("fxaura", PART_NAMES, "Atrofingda (F5)");
+                case 9 -> pack("fxjump", PART_NAMES, "Sakraganda");
+                case 10 -> pack("fxhit", PART_NAMES, "Zarbada");
+                case 11 -> pack("fxinfo", INFO_NAMES, "Info panelda");
                 default -> new Card[]{new Card("Asosiy rang", COLOR_NAMES[colorIndex()], true,
                         () -> cycle("color", colorIndex(), COLORS.length)), toggle("space", "Koinot menyu", "Bosh menyu")};
             };
@@ -603,15 +787,16 @@ public class AveVisuals implements ClientModInitializer {
             g.drawString(font, "AVE", x + 28, y + 8, WHITE);
             g.drawString(font, "VISUALS", x + 28, y + 17, color);
             for (int i = 0; i < tabs.length; i++) {
-                int ty = y + 36 + i * 26;
+                int ty = y + 34 + i * 17;
                 if (i == tab) {
-                    round(g, x + 4, ty, 76, 20, 0xFF3A2464);
-                    g.fill(x + 4, ty + 3, x + 6, ty + 17, color);
+                    round(g, x + 4, ty, 76, 16, 0xFF3A2464);
+                    g.fill(x + 4, ty + 3, x + 6, ty + 13, color);
                 }
-                g.drawString(font, tabs[i], x + 10, ty + 6, i == tab ? WHITE : 0xFF9691AA);
+                g.drawString(font, tabs[i], x + 10, ty + 4, i == tab ? WHITE : 0xFF9691AA);
             }
             g.drawString(font, tabs[tab], x + 92, y + 12, WHITE);
             Card[] list = cards();
+            g.drawString(font, "<   " + (page + 1) + " / " + pages() + "   >", x + 310, y + 12, color);
             for (int i = 0; i < list.length; i++) {
                 Card c = list[i];
                 int cx = x + 92 + i % 2 * 154, cy = y + 30 + i / 2 * 52;
@@ -630,12 +815,17 @@ public class AveVisuals implements ClientModInitializer {
             int x = width / 2 - 200, y = height / 2 - 120;
             double mx = event.x(), my = event.y();
             for (int i = 0; i < tabs.length; i++) {
-                int ty = y + 36 + i * 26;
-                if (mx >= x + 4 && mx < x + 80 && my >= ty && my < ty + 20) {
+                int ty = y + 34 + i * 17;
+                if (mx >= x + 4 && mx < x + 80 && my >= ty && my < ty + 16) {
                     tab = i;
+                    page = 0;
                     crossPage = false;
                     return true;
                 }
+            }
+            if (my >= y + 6 && my < y + 26 && mx >= x + 300) {
+                page += mx < x + 345 ? -1 : 1;
+                return true;
             }
             Card[] list = cards();
             for (int i = 0; i < list.length; i++) {
